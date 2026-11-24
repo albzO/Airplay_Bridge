@@ -640,7 +640,11 @@ pub fn live_selected_diagnosed(
             used,
             mut prefix_silence,
             repaired_gap,
+            rebased_100ns,
         } = plan;
+        if let Some(regression) = rebased_100ns {
+            trace.rebase(info, previous_qpc, regression);
+        }
         if repaired_gap > 0 {
             progress_state.gap(repaired_gap);
             trace.gap(info, repaired_gap, format.rate);

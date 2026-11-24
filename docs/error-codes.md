@@ -47,7 +47,7 @@ HTTP 状态码、Windows HRESULT、HAP TLV error 是三个独立命名空间，�
 | `PCM_QUEUE_FULL` | 1 | PCM 队列已满。 | 检查发送阻塞、处理速度和时钟漂移。 |
 | `CAPTURE_UNSTABLE` | 1 | 采集管线未能在期限内稳定。 | 检查来源后重试；正常静音本身不是故障。 |
 | `CAPTURE_LOOPBACK_STALLED` | 1 | 初始化阶段端点电平非零，但回环原始音频持续全零。 | 首次稳定前最多自动重建采集三次；完成启动检查后，暂停/恢复不触发此错误。使用 VoiceMeeter 时检查 VAIO 内部延迟，见 [播放回环排查](playback-loopback.md)。 |
-| `CAPTURE_TIMESTAMP_INVALID` | 1 | 采集时间戳无效或倒退。 | 检查驱动及设备时钟，保留诊断日志。 |
+| `CAPTURE_TIMESTAMP_INVALID` | 1 | 采集时间戳无效，或设备位置不连续时倒退。 | 位置连续且回退不超过 250 ms 的引擎重新锚定不报此错，只记 `timestamp_rebased`。仍出现时检查驱动及设备时钟，保留诊断日志。 |
 | `CAPTURE_POSITION_INVALID` | 1 | 采集位置倒退或重复。 | 重新开启采集并检查驱动。 |
 | `CAPTURE_GAP_EXCESSIVE` | 1 | 采集缺口超过恢复上限。 | 检查睡眠恢复、驱动或系统调度。 |
 | `CAPTURE_ENDED` | 1 | 采集器已结束。 | 重新开启采集或查看具体初始化错误。 |

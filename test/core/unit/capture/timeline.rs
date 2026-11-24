@@ -76,7 +76,11 @@ fn fully_overlapped_packets_preserve_silence_alignment() {
     assert_eq!(plan(&mut timeline, 4800, 0, 480, 80, now).unwrap().used, 0);
     let packet = plan(&mut timeline, 4800, 480, 960, 90, now).unwrap();
     assert_eq!((packet.skip, packet.used), (480, 480));
-    assert!(plan(&mut timeline, 5280, 1440, 480, 89, now).is_err());
+    // 位置不连续时的时间戳回退仍停止；位置连续的引擎重新锚定可继续。
+    // Regression with a position jump still stops; a contiguous engine re-anchor continues.
+    assert!(plan(&mut timeline, 5280, 1920, 480, 89, now).is_err());
+    let rebased = plan(&mut timeline, 5280, 1440, 480, 89, now).unwrap();
+    assert_eq!((rebased.rebased_100ns, rebased.used), (Some(10_000), 480));
     timeline.mark_silence();
     assert!(
         timeline
@@ -127,4 +131,16 @@ fn gap_duration_budget_and_final_target_are_enforced() {
     plan(&mut timeline, 0, 0, 480, 0, now).unwrap();
     let packet = plan(&mut timeline, 480, 1440, 480, 30, now).unwrap();
     assert_eq!((packet.prefix_silence, packet.used), (520, 0));
+}
+
+#[test]
+fn contiguous_timestamp_reanchor_keeps_capturing_without_gap_repair() {
+    let now = Instant::now();
+    let mut timeline = Timeline::new(48000, u64::MAX, true, 0);
+    plan(&mut timeline, 0, 0, 480, 100, now).unwrap();
+    let rebased = plan(&mut timeline, 480, 480, 480, 92, now).unwrap();
+    assert_eq!(rebased.rebased_100ns, Some(80_000));
+    assert_eq!((rebased.used, rebased.repaired_gap), (480, 0));
+    let next = plan(&mut timeline, 960, 960, 480, 102, now).unwrap();
+    assert_eq!((next.rebased_100ns, next.used), (None, 480));
 }

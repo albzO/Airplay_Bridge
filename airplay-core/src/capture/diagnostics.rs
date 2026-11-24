@@ -97,6 +97,12 @@ impl<'a, 'b> Trace<'a, 'b> {
                 "packet_qpc_100ns":packet.qpc,"previous_packet_qpc_100ns":previous_qpc,"flags":packet.flags,"error":error.to_string()}));
         }
     }
+    pub fn rebase(&mut self, packet: PacketInfo, previous_qpc: Option<u64>, regression: u64) {
+        if self.callback.is_some() {
+            self.emit(json!({"kind":"timestamp_rebased","packet_index":packet.index,"device_position":packet.device_position,
+                "packet_qpc_100ns":packet.qpc,"previous_packet_qpc_100ns":previous_qpc,"regression_ms":regression as f64/10_000.0,"flags":packet.flags}));
+        }
+    }
     pub fn gap(&mut self, packet: PacketInfo, frames: u64, rate: u32) {
         if self.callback.is_some() {
             self.emit(json!({"kind":"gap_repaired","gap_frames":frames,"gap_ms":frames as f64*1000.0/rate as f64,

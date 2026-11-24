@@ -287,8 +287,8 @@
   {
     "code": "CAPTURE_TIMESTAMP_INVALID",
     "exit": 1,
-    "message": "采集时间戳无效或倒退。",
-    "action": "检查驱动及设备时钟，保留诊断日志。",
+    "message": "采集时间戳无效，或设备位置不连续时倒退。",
+    "action": "位置连续且回退不超过 250 ms 的引擎重新锚定不报此错，只记 timestamp_rebased。仍出现时检查驱动及设备时钟，保留诊断日志。",
     "patterns": [
       "时间戳无效",
       "时间戳超出",

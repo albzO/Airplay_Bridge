@@ -11,6 +11,9 @@ pub(super) struct PacketPlan {
     pub used: usize,
     pub prefix_silence: u64,
     pub repaired_gap: u64,
+    /// 设备位置连续时容许的时间戳回退量（100 ns）。
+    /// Timestamp regression (100 ns) accepted because the device position stayed contiguous.
+    pub rebased_100ns: Option<u64>,
 }
 
 pub(super) struct Timeline {
@@ -63,7 +66,7 @@ impl Timeline {
         elapsed: Duration,
         now: Instant,
     ) -> Result<PacketPlan> {
-        validate_packet_timestamp(self.previous_qpc(), qpc, timestamp_bad)?;
+        let rebased_100ns = validate_packet_timestamp(self.previous, position, qpc, timestamp_bad)?;
         let remaining = self.target.saturating_sub(frames);
         let mut prefix_silence = 0;
         let mut repaired_gap = 0;
@@ -115,6 +118,7 @@ impl Timeline {
             used,
             prefix_silence,
             repaired_gap,
+            rebased_100ns,
         })
     }
 }
@@ -149,18 +153,35 @@ pub(super) fn recoverable_gap(
     }
     Ok(gap)
 }
+// Windows 音频引擎在渲染流启动或格式切换时可能把 loopback 包时间戳重新锚定到更早的值，
+// 而设备位置仍逐帧连续。位置连续说明音频本身没有缺失或重复，此时接受新时间戳继续采集；
+// 位置不连续或回退超过 250 ms 时无法可信对齐，仍然停止。
+// The audio engine can re-anchor loopback packet timestamps backwards when a render stream starts
+// while the device position stays frame-contiguous. Contiguous position means no lost or repeated
+// audio, so accept the new timestamp; stop only when position is discontinuous or the jump exceeds 250 ms.
+const MAX_REBASE_100NS: u64 = 2_500_000;
 pub(super) fn validate_packet_timestamp(
-    previous: Option<u64>,
+    previous: Option<(u64, u32, u64)>,
+    position: u64,
     current: u64,
     timestamp_bad: bool,
-) -> Result<()> {
+) -> Result<Option<u64>> {
     if timestamp_bad {
         return Err("WASAPI 采集包时间戳无效，已停止以避免错误对齐".into());
     }
-    if let Some(previous) = previous.filter(|previous| current <= *previous) {
-        return Err(format!("WASAPI 采集包时间戳倒退或重复，已停止；previous_qpc_100ns={previous} current_qpc_100ns={current}；请查看采集诊断").into());
+    let Some((previous_position, previous_available, previous)) = previous else {
+        return Ok(None);
+    };
+    if current > previous {
+        return Ok(None);
     }
-    Ok(())
+    let regression = previous - current;
+    if position == previous_position.saturating_add(previous_available as u64)
+        && regression <= MAX_REBASE_100NS
+    {
+        return Ok(Some(regression));
+    }
+    Err(format!("WASAPI 采集包时间戳倒退或重复，已停止；previous_qpc_100ns={previous} current_qpc_100ns={current}；请查看采集诊断").into())
 }
 
 #[cfg(test)]
