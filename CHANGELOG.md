@@ -1,5 +1,10 @@
 # 更新日志
 
+## 2.1 — 待发布 / Unreleased
+
+- 修复刚开机后首次启动、开始播放时采集报 `CAPTURE_TIMESTAMP_INVALID` 并停止：Windows 音频引擎会把回环包时间戳往回重新锚定（实测 18 ms），而设备位置仍连续。现在位置连续且回退不超过 250 ms 时继续采集，并在来源日志记录 `timestamp_rebased`；位置不连续或回退更大时仍停止。
+  Fix capture stopping with `CAPTURE_TIMESTAMP_INVALID` when playback starts shortly after boot: the audio engine can re-anchor loopback timestamps backwards (18 ms observed) while the device position stays contiguous. Capture now continues in that case when the step is 250 ms or less and logs `timestamp_rebased`; discontinuous positions or larger steps still stop.
+
 ## 2.0 — 2026-11-23
 
 1.1.0 发行候选未正式发布，其内容并入本版本。
