@@ -11,8 +11,8 @@ pub(super) struct PacketPlan {
     pub used: usize,
     pub prefix_silence: u64,
     pub repaired_gap: u64,
-    /// 设备位置连续时容许的时间戳回退量（100 ns）。
-    /// Timestamp regression (100 ns) accepted because the device position stayed contiguous.
+    /// 设备位置连续或 loopback 标记不连续且缺口不超过 250 ms 时容许的时间戳回退量（100 ns）。
+    /// Timestamp regression (100 ns) accepted on contiguous positions or bounded loopback discontinuities.
     pub rebased_100ns: Option<u64>,
 }
 
@@ -63,17 +63,29 @@ impl Timeline {
         available: u32,
         qpc: u64,
         timestamp_bad: bool,
+        discontinuity: bool,
         elapsed: Duration,
         now: Instant,
     ) -> Result<PacketPlan> {
-        let rebased_100ns = validate_packet_timestamp(self.previous, position, qpc, timestamp_bad)?;
+        let max_rebase_gap = if self.loopback && discontinuity {
+            self.rate as u64 / 4
+        } else {
+            0
+        };
+        let rebased_100ns =
+            validate_packet_timestamp(self.previous, position, qpc, timestamp_bad, max_rebase_gap)?;
         let remaining = self.target.saturating_sub(frames);
         let mut prefix_silence = 0;
         let mut repaired_gap = 0;
         let mut skip = 0;
         if !self.loopback || !self.silence {
             if let Some(previous) = self.previous {
-                repaired_gap = recoverable_gap(previous, position, qpc, self.rate, timestamp_bad)?;
+                repaired_gap = if rebased_100ns.is_some() {
+                    let expected = previous.0.saturating_add(previous.1 as u64);
+                    position.saturating_sub(expected)
+                } else {
+                    recoverable_gap(previous, position, qpc, self.rate, timestamp_bad)?
+                };
                 if repaired_gap > 0 {
                     while self
                         .repairs
@@ -154,17 +166,20 @@ pub(super) fn recoverable_gap(
     Ok(gap)
 }
 // Windows 音频引擎在渲染流启动或格式切换时可能把 loopback 包时间戳重新锚定到更早的值，
-// 而设备位置仍逐帧连续。位置连续说明音频本身没有缺失或重复，此时接受新时间戳继续采集；
-// 位置不连续或回退超过 250 ms 时无法可信对齐，仍然停止。
-// The audio engine can re-anchor loopback packet timestamps backwards when a render stream starts
-// while the device position stays frame-contiguous. Contiguous position means no lost or repeated
-// audio, so accept the new timestamp; stop only when position is discontinuous or the jump exceeds 250 ms.
+// 此时设备位置通常逐帧连续，或在驱动/虚拟声卡重新同步时伴随 DATA_DISCONTINUITY 产生小幅前跳。
+// 未丢失或仅向前跳过不超过 250 ms（max_gap_frames）且时间戳回退不超过 250 ms 时接受新锚点并按缺口补静音；
+// 位置倒退、缺口或回退超过 250 ms 时仍然停止。
+// The audio engine can re-anchor loopback packet timestamps backwards when a render stream starts or
+// a virtual device re-syncs, either with a contiguous device position or a DATA_DISCONTINUITY forward
+// jump. Accept the new anchor when the forward gap is within max_gap_frames (up to 250 ms on
+// loopback discontinuities) and the QPC regression is at most 250 ms; stop on backward positions or larger steps.
 const MAX_REBASE_100NS: u64 = 2_500_000;
 pub(super) fn validate_packet_timestamp(
     previous: Option<(u64, u32, u64)>,
     position: u64,
     current: u64,
     timestamp_bad: bool,
+    max_gap_frames: u64,
 ) -> Result<Option<u64>> {
     if timestamp_bad {
         return Err("WASAPI 采集包时间戳无效，已停止以避免错误对齐".into());
@@ -175,8 +190,10 @@ pub(super) fn validate_packet_timestamp(
     if current > previous {
         return Ok(None);
     }
+    let expected = previous_position.saturating_add(previous_available as u64);
     let regression = previous - current;
-    if position == previous_position.saturating_add(previous_available as u64)
+    if position >= expected
+        && position - expected <= max_gap_frames
         && regression <= MAX_REBASE_100NS
     {
         return Ok(Some(regression));

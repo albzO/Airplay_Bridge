@@ -64,6 +64,15 @@ pub fn primary_instance() -> Result<Option<Owned<HANDLE>>> {
     Ok(Some(event))
 }
 
+/// 开机自启时等待一段时间让音频驱动初始化完成；等待期间若用户手动打开应用，
+/// 单实例唤醒信号会立即触发并结束等待。
+/// Wait on login autostart until audio drivers settle; a manual launch signals the
+/// single-instance wake event and ends the wait immediately.
+pub fn wait_for_autostart_delay(event: &Owned<HANDLE>, delay: std::time::Duration) {
+    let millis = delay.as_millis().min(u32::MAX as u128) as u32;
+    unsafe { WaitForSingleObject(**event, millis) };
+}
+
 pub fn attach<T: 'static>(
     cx: &mut App,
     window: WindowHandle<T>,

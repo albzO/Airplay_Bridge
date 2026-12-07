@@ -626,6 +626,7 @@ pub fn live_selected_diagnosed(
             available,
             qpc,
             flags & AUDCLNT_BUFFERFLAGS_TIMESTAMP_ERROR.0 as u32 != 0,
+            flags & AUDCLNT_BUFFERFLAGS_DATA_DISCONTINUITY.0 as u32 != 0,
             started.elapsed(),
             Instant::now(),
         ) {

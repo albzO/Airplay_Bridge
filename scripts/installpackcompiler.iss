@@ -72,7 +72,7 @@ end;
 // changed later in Settings.
 procedure CurStepChanged(CurStep: TSetupStep);
 var
-  DataDir, Code: String;
+  DataDir, Code, Quoted, Startup: String;
 begin
   if CurStep = ssPostInstall then
   begin
@@ -83,14 +83,20 @@ begin
       Code := 'en';
     if ForceDirectories(DataDir) then
       SaveStringToFile(DataDir + '\language', Code, False);
+    Quoted := '"' + ExpandConstant('{app}\{#MyAppExeName}') + '"';
+    if RegQueryStringValue(HKCU, RunKey, StartupName, Startup) and (CompareText(Startup, Quoted) = 0) then
+      RegWriteStringValue(HKCU, RunKey, StartupName, Quoted + ' --autostart');
   end;
 end;
 
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
 var
-  Startup: String;
+  Quoted, Startup: String;
 begin
   if (CurUninstallStep = usUninstall) and RegQueryStringValue(HKCU, RunKey, StartupName, Startup) then
-    if CompareText(Startup, '"' + ExpandConstant('{app}\{#MyAppExeName}') + '"') = 0 then
+  begin
+    Quoted := '"' + ExpandConstant('{app}\{#MyAppExeName}') + '"';
+    if (CompareText(Startup, Quoted) = 0) or (CompareText(Copy(Startup, 1, Length(Quoted) + 1), Quoted + ' ') = 0) then
       RegDeleteValue(HKCU, RunKey, StartupName);
+  end;
 end;

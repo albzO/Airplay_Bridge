@@ -110,7 +110,7 @@ impl Player {
             .header(CardHeader::new(t("应用行为", "App behavior")))
             .child(setting_row(
                 t("开机自启", "Start at login"),
-                note(t("登录 Windows 后启动 AirPlay Hub。启用后请保留软件所在位置。", "Start AirPlay Hub when you sign in to Windows. Keep the app in its current folder.")),
+                note(t("登录 Windows 后延迟 30 秒启动 AirPlay Hub，等待音频驱动就绪。启用后请保留软件所在位置。", "Start AirPlay Hub 30 seconds after Windows sign-in so audio drivers are ready. Keep the app in its current folder.")),
                 None,
                 Switch::new("autostart", self.autostart)
                     .disabled(self.operation.is_some() || self.engine.is_quitting())

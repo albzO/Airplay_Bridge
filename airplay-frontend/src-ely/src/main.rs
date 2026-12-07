@@ -21,11 +21,13 @@ use anyhow::Result;
 use ely_core::Assets;
 use gpui::{App, AppContext, Bounds, TitlebarOptions, WindowBounds, WindowOptions, px, size};
 use player::Player;
-use std::{cell::Cell, rc::Rc, sync::Arc};
+use std::{cell::Cell, rc::Rc, sync::Arc, time::Duration};
 use windows::{
     Win32::UI::WindowsAndMessaging::{MB_ICONERROR, MessageBoxW},
     core::{HSTRING, w},
 };
+
+const AUTOSTART_DELAY: Duration = Duration::from_secs(30);
 
 fn main() {
     match run() {
@@ -42,6 +44,15 @@ fn run() -> Result<i32> {
     let Some(_instance) = shell::primary_instance()? else {
         return Ok(0);
     };
+    // 开机自启时先等待音频驱动就绪；等待期间若用户手动启动应用，单实例唤醒信号会立即结束等待。
+    // On login autostart, wait for audio drivers to settle; a manual launch signals the
+    // single-instance event and opens immediately.
+    if std::env::args()
+        .skip(1)
+        .any(|arg| arg == airplay_desktop::AUTOSTART_ARG)
+    {
+        shell::wait_for_autostart_delay(&_instance, AUTOSTART_DELAY);
+    }
     let engine = Engine::load()?;
     // 窗口和托盘创建前确定语言，首屏即为所选语言。
     // Settle the language before the window and tray exist, so the first frame uses it.

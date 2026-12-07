@@ -14,6 +14,7 @@ fn plan(
         available,
         ms * 10_000,
         false,
+        false,
         Duration::from_millis(ms),
         now,
     )
@@ -84,7 +85,16 @@ fn fully_overlapped_packets_preserve_silence_alignment() {
     timeline.mark_silence();
     assert!(
         timeline
-            .plan(5280, 1440, 480, 10_000_000, false, Duration::ZERO, now)
+            .plan(
+                5280,
+                1440,
+                480,
+                10_000_000,
+                false,
+                false,
+                Duration::ZERO,
+                now
+            )
             .is_err()
     );
 }
@@ -143,4 +153,166 @@ fn contiguous_timestamp_reanchor_keeps_capturing_without_gap_repair() {
     assert_eq!((rebased.used, rebased.repaired_gap), (480, 0));
     let next = plan(&mut timeline, 960, 960, 480, 102, now).unwrap();
     assert_eq!((next.rebased_100ns, next.used), (None, 480));
+}
+
+#[test]
+fn loopback_discontinuity_reanchor_repairs_bounded_gap_and_enforces_limits() {
+    let now = Instant::now();
+    let mut timeline = Timeline::new(48000, u64::MAX, true, 0);
+    // 2026-12-07 日志实测：892320+480 后出现 flags=DATA_DISCONTINUITY，位置跳到 893217（+417 帧），时间戳回退 56.84 ms。
+    // Observed in 2026-12-07 log: after 892320+480, DATA_DISCONTINUITY jumped +417 frames and regressed QPC by 56.84 ms.
+    timeline
+        .plan(
+            0,
+            892_320,
+            480,
+            700_398_587,
+            false,
+            false,
+            Duration::from_secs(18),
+            now,
+        )
+        .unwrap();
+    let rebased = timeline
+        .plan(
+            480,
+            893_217,
+            480,
+            699_830_142,
+            false,
+            true,
+            Duration::from_secs(18),
+            now,
+        )
+        .unwrap();
+    assert_eq!(rebased.rebased_100ns, Some(568_445));
+    assert_eq!(
+        (rebased.repaired_gap, rebased.prefix_silence, rebased.used),
+        (417, 417, 480)
+    );
+    let next = timeline
+        .plan(
+            1377,
+            893_697,
+            480,
+            699_930_142,
+            false,
+            false,
+            Duration::from_secs(18),
+            now,
+        )
+        .unwrap();
+    assert_eq!(
+        (next.rebased_100ns, next.repaired_gap, next.used),
+        (None, 0, 480)
+    );
+
+    // 位置倒退、缺口超过 250 ms、回退超过 250 ms、带时间戳错误标志，或非 loopback 采集仍然停止。
+    // Backward position, gap > 250 ms, regression > 250 ms, timestamp error flag, or non-loopback still stop.
+    assert!(
+        timeline
+            .plan(
+                1857,
+                894_100,
+                480,
+                699_900_000,
+                false,
+                true,
+                Duration::from_secs(19),
+                now
+            )
+            .is_err()
+    );
+    assert!(
+        timeline
+            .plan(
+                1857,
+                894_177 + 12_001,
+                480,
+                699_900_000,
+                false,
+                true,
+                Duration::from_secs(19),
+                now
+            )
+            .is_err()
+    );
+    assert!(
+        timeline
+            .plan(
+                1857,
+                894_177 + 480,
+                480,
+                699_930_142 - 2_500_001,
+                false,
+                true,
+                Duration::from_secs(19),
+                now
+            )
+            .is_err()
+    );
+    assert!(
+        timeline
+            .plan(
+                1857,
+                894_177 + 480,
+                480,
+                699_900_000,
+                true,
+                true,
+                Duration::from_secs(19),
+                now
+            )
+            .is_err()
+    );
+    let mut mic = Timeline::new(48000, u64::MAX, false, 0);
+    mic.plan(0, 0, 480, 2_000_000, false, false, Duration::ZERO, now)
+        .unwrap();
+    assert!(
+        mic.plan(480, 960, 480, 1_900_000, false, true, Duration::ZERO, now)
+            .is_err()
+    );
+
+    // 反复不连续重锚定仍受 60 秒内最多 5 次缺口修复限制。
+    // Repeated discontinuity rebases still obey the 5-per-60s gap repair budget.
+    let mut budgeted = Timeline::new(48000, u64::MAX, true, 0);
+    budgeted
+        .plan(0, 0, 480, 10_000_000, false, false, Duration::ZERO, now)
+        .unwrap();
+    let mut pos = 480u64;
+    let mut delivered = 480u64;
+    let mut qpc = 10_000_000u64;
+    for _ in 0..5 {
+        pos += 480;
+        qpc -= 100_000;
+        let step = budgeted
+            .plan(
+                delivered,
+                pos,
+                480,
+                qpc,
+                false,
+                true,
+                Duration::from_secs(1),
+                now,
+            )
+            .unwrap();
+        assert_eq!(step.repaired_gap, 480);
+        pos += 480;
+        delivered += 960;
+    }
+    assert!(
+        budgeted
+            .plan(
+                delivered,
+                pos + 480,
+                480,
+                qpc - 100_000,
+                false,
+                true,
+                Duration::from_secs(1),
+                now
+            )
+            .is_err()
+    );
 }

@@ -42,3 +42,8 @@
 刚开机（QPC 约 61 秒）启动后，来源空闲采集约 37 秒，开始播放时报错。故障包设备位置为 1766880 + 480 = 1767360，与上一包**逐帧连续**，flags 为 0，但时间戳比上一包早 18 ms。这说明音频没有缺失或重复，只是音频引擎在渲染流启动时重新锚定了回环时间戳；此前 11-23 的一次故障也是同类回退（57 ms，带 discontinuity 标志）。
 
 现在 `validate_packet_timestamp` 在位置连续、无时间戳错误标志且回退不超过 250 ms 时接受新时间戳并继续，记录 `timestamp_rebased`（含回退毫秒数）到 `source-startup.jsonl`。位置不连续、带错误标志或回退超过 250 ms 时仍按原规则停止。回退发生在等待静音对齐阶段时，下一次对齐最多多修剪回退量对应的帧。
+
+## 2026-12-07 补充：不连续标记重锚定与开机自启延迟
+
+- **带 `DATA_DISCONTINUITY` 的回环重锚定**：12 月日志中除位置连续的回退外，还观测到开机后虚拟音频驱动（如 VoiceMeeter）初始化完成时在单个 loopback 包上同时出现 `AUDCLNT_BUFFERFLAGS_DATA_DISCONTINUITY`（`flags=1`）、设备位置小幅前跳（例如 `+417` 帧）和 QPC 时间戳回退（约 `56.8 ms`）。现在 `validate_packet_timestamp` 在 loopback 模式下遇到 `DATA_DISCONTINUITY`、前跳不超过 250 ms（`rate / 4`）且时间戳回退不超过 250 ms 时同样接受新锚点，由 `Timeline::plan` 按前跳帧数补静音并计入 60 秒缺口修复预算（最多 5 次 / 500 ms），同时在 `source-startup.jsonl` 记录 `timestamp_rebased`；位置倒退、非 loopback 来源或超过 250 ms 仍停止。
+- **开机自启延迟 30 秒**：开机自启写入 `--autostart` 参数，应用在获得单实例信号后等待 30 秒再初始化音频与界面，等待物理声卡和虚拟音频驱动就绪；等待期间用户若手动启动应用，单实例唤醒事件会立即结束等待并打开窗口。

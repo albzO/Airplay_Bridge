@@ -78,6 +78,7 @@ Section "Uninstall"
   ; Remove startup only when it refers to this installation.
   ReadRegStr $0 HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "AirPlay Hub"
   ${If} $0 == '$\"$INSTDIR\airplay-bridge.exe$\"'
+  ${OrIf} $0 == '$\"$INSTDIR\airplay-bridge.exe$\" --autostart'
     DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "AirPlay Hub"
   ${EndIf}
   DeleteRegKey HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\AirPlayBridge"

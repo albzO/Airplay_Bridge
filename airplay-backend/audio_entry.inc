@@ -49,6 +49,19 @@ static void probe_packet_report(struct ap2cl_s *p) {
         p->audio_packets_sent,p->audio_packets_dropped,p->sync_packets_dropped,
         atomic_load(&p->rtx_requested),atomic_load(&p->rtx_answered),atomic_load(&p->rtx_expired),p->device.address);
 }
+/* 单次本地 UDP 临时背压丢包不应中止整场串流；连续丢包达到上限或致命错误时再停止。
+   An isolated transient local UDP drop should not abort a healthy stream;
+   stop only on a fatal send error or a sustained consecutive drop streak. */
+#define PROBE_MAX_CONSECUTIVE_DROPS 25
+static bool probe_accept_send_result(struct ap2cl_s *p, ap2_send_result_t result, unsigned *streak) {
+    if (result == AP2_SEND_SENT) { *streak = 0; return true; }
+    if (result == AP2_SEND_DROPPED) {
+        (*streak)++;
+        if (*streak < PROBE_MAX_CONSECUTIVE_DROPS) return true;
+        ap2_io_status_line("[PROBE] AUDIO_DROPPED_STREAK count=%u host=%s", *streak, p->device.address);
+    }
+    return false;
+}
 /* Reads partial pipe writes without blocking indefinitely. Never substitutes
    silence for a stalled producer; EOF alone means a clean end of input. */
 static int probe_pipe_read(struct ap2cl_s *p, void *buffer, DWORD wanted, DWORD timeout_ms) {
@@ -98,6 +111,7 @@ static bool probe_send_live(struct ap2cl_s *p, const probe_options *options) {
     ap2_io_status_line("[PROBE] PCM_CLOCK start_qpc=%lld frequency=%lld prebuffer_frames=%u lead_ms=%d",
                       (long long)start_qpc.QuadPart, (long long)qpc_frequency.QuadPart, wanted_frames, p->lead_ms);
     uint64_t tail_end = eof ? ((input_frames+351)/352)*352 + 3*44100 : UINT64_MAX;
+    unsigned dropped_streak = 0, peer_dropped_streak = 0;
     ap2_io_status_line("[PROBE] AUDIO_BEGIN rate=44100 bits=16 channels=2 source=pcm-stdin");
     if (p->group_peer) {
         uint64_t anchor=ap2_ptp_master_now_ns(p->ptp);
@@ -130,9 +144,9 @@ static bool probe_send_live(struct ap2cl_s *p, const probe_options *options) {
             good = false; break;
         }
         probe_wait_until(timer, due);
-        if (ap2_native_send_chunk(p, (uint8_t *)stereo, 352) != AP2_SEND_SENT) { good = false; break; }
-        if (p->group_peer && ap2_native_send_chunk(p->group_peer,(uint8_t *)stereo,352)!=AP2_SEND_SENT) {
-            ap2_io_status_line("[PROBE] GROUP_FAILED member=1 phase=audio-send");good=false;break;
+        if (!probe_accept_send_result(p, ap2_native_send_chunk(p, (uint8_t *)stereo, 352), &dropped_streak)) { good = false; break; }
+        if (p->group_peer && !probe_accept_send_result(p->group_peer, ap2_native_send_chunk(p->group_peer, (uint8_t *)stereo, 352), &peer_dropped_streak)) {
+            ap2_io_status_line("[PROBE] GROUP_FAILED member=1 phase=audio-send"); good = false; break;
         }
         sent_frames += 352;
         if (ap2_io_monotonic_ms()>=next_report) {
@@ -167,6 +181,7 @@ static bool probe_send_audio(struct ap2cl_s *p, const probe_options *options) {
        teardown, while queued silence prevents an armed receiver underrun. */
     const uint64_t total_frames = source ? pcm_frames + 4*44100 : 8*44100;
     uint64_t sent_frames = 0, started = ap2_io_monotonic_ms();
+    unsigned dropped_streak = 0;
     bool good = true;
     if (source) ap2_io_status_line("[PROBE] AUDIO_BEGIN rate=44100 bits=16 channels=2 source=pcm-file frames=%" PRIu64, pcm_frames);
     else ap2_io_status_line("[PROBE] AUDIO_BEGIN rate=44100 bits=16 channels=2 hz=440 tone_seconds=4 peak_dbfs=-30");
@@ -192,7 +207,7 @@ static bool probe_send_audio(struct ap2cl_s *p, const probe_options *options) {
             int16_t sample = (int16_t)lrint(value);
             stereo[i] = (uint16_t)sample | ((uint32_t)(uint16_t)sample << 16);
         }
-        if (ap2_native_send_chunk(p, (uint8_t *)stereo, 352) != AP2_SEND_SENT) {
+        if (!probe_accept_send_result(p, ap2_native_send_chunk(p, (uint8_t *)stereo, 352), &dropped_streak)) {
             good = false; break;
         }
         sent_frames += 352;
