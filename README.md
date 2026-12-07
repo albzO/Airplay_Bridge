@@ -33,7 +33,7 @@ Pick any recording device, or the output a device is already playing, and stream
 </table>
 
 > [!NOTE]
-> **2.0** rebuilds the desktop UI on GPUI and the Ely component library, and folds in the unpublished 1.1.0 release candidate. Upgrading from v1.0.3 keeps settings and data. Test coverage and hardware checks are in the [migration checklist](docs/gpui-migration-checklist.md) (Chinese). The devices in the screenshots are made up.
+> **2.1** builds on the 2.0 GPUI and Ely desktop UI: it keeps capturing across Windows audio engine loopback timestamp re-anchors at boot or driver re-sync, delays login autostart by 30 seconds so audio drivers settle first, and tolerates isolated transient local UDP send drops. Upgrading from v1.0.3 or 2.0 keeps settings and data. Test coverage and hardware checks are in the [migration checklist](docs/gpui-migration-checklist.md) (Chinese). The devices in the screenshots are made up.
 
 ## Features
 
@@ -53,7 +53,7 @@ Pick any recording device, or the output a device is already playing, and stream
 - A native window with no WebView; light and dark follow the system, and the window resizes freely.
 - Chinese and English, following the Windows display language by default; the installer's language carries into the app.
 - Smooth scrolling, elastic edges and page transitions, switched off when Windows asks for reduced motion.
-- Tray icon, single instance and start at sign-in.
+- Tray icon, single instance and start at sign-in (with a 30-second delay so audio drivers settle first).
 
 **Power and stability**
 
@@ -82,10 +82,10 @@ git submodule update --init -- upstream/airplay-cli
 git -C upstream/airplay-cli submodule update --init -- libraop
 git -C upstream/airplay-cli/libraop submodule update --init -- crosstools
 
-# Build the native backend, the diagnostic CLI and the 2.0 UI into dist/
+# Build the native backend, the diagnostic CLI and the desktop UI into dist/
 .\scripts\build-desktop.ps1 -Release
 
-# Build and package releases/v2.0 (installer, portable ZIP, SHA256SUMS)
+# Build and package releases/v2.1 (installer, portable ZIP, SHA256SUMS)
 .\scripts\package-release.ps1
 ```
 
@@ -105,7 +105,7 @@ Stereo pairs must be made in Apple's Home app first. The gear at the top right o
 |---|---|---|
 | 1.0.x | Vue 3 + Tauri 2 WebView | Needs WebView2; the UI calls the Rust backend over IPC |
 | 1.1.0 candidate (unpublished) | GPUI `0.2.2` + gpui-component | No WebView; the UI calls the desktop services in-process |
-| **2.0.0 candidate** | **GPUI `gpui-pre 0.3.11` + Ely GPUI Components** | A rebuilt UI and interaction on the same service layer |
+| **2.x** | **GPUI `gpui-pre 0.3.11` + Ely GPUI Components** | A rebuilt UI and interaction on the same service layer |
 
 - **Why GPUI**: no WebView2; the UI and the Rust desktop services share a process with typed calls; the build needs only Rust and the native-backend toolchain.
 - **Why Ely**: consistent theme tokens, light and dark, complete form and layout components, a window shell and motion parts that respect reduced motion; MIT licensed.
@@ -186,7 +186,7 @@ Retention is described in [Log retention](docs/log-retention.md) and synthetic m
 ## Roadmap
 
 - [x] Switch packaging to the 2.0 UI.
-- [ ] Release 2.0 after hardware checks.
+- [x] Release 2.0 after hardware checks.
 - [ ] Per-app capture: stream the audio of one application.
 - [ ] Multi-device groups: play to several AirPlay receivers in sync.
 

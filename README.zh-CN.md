@@ -33,7 +33,7 @@
 </table>
 
 > [!NOTE]
-> **2.0** 桌面界面基于 GPUI 与 Ely 组件库重做，未发布的 1.1.0 发行候选并入本版本。从 v1.0.3 升级会保留设置与数据。测试范围与实机验收见 [迁移清单](docs/gpui-migration-checklist.md)。截图中的设备为虚构示例。
+> **2.1** 在 2.0 GPUI 与 Ely 组件库重做的桌面界面基础上，修复开机或音频驱动重同步时的回环时间戳倒退、为开机自启增加 30 秒等待音频驱动就绪的延迟，并容忍原生后端本地 UDP 偶发单包丢弃。从 v1.0.3 或 2.0 升级会保留设置与数据。测试范围与实机验收见 [迁移清单](docs/gpui-migration-checklist.md)。截图中的设备为虚构示例。
 
 ## 功能
 
@@ -53,7 +53,7 @@
 - 原生窗口，无需 WebView；浅色 / 深色跟随系统，窗口可自由缩放。
 - 中英双语，默认跟随 Windows 显示语言，安装时所选语言会带入应用。
 - 平滑滚动、弹性边界与页面过渡；Windows 开启“减少动画”时自动关闭。
-- 托盘常驻、单实例、开机自启。
+- 托盘常驻、单实例、开机自启（登录后延迟 30 秒启动，等待音频驱动就绪）。
 
 **省电与稳定**
 
@@ -82,10 +82,10 @@ git submodule update --init -- upstream/airplay-cli
 git -C upstream/airplay-cli submodule update --init -- libraop
 git -C upstream/airplay-cli/libraop submodule update --init -- crosstools
 
-# 构建原生后端、诊断 CLI 与 2.0 界面，输出到 dist/
+# 构建原生后端、诊断 CLI 与桌面界面，输出到 dist/
 .\scripts\build-desktop.ps1 -Release
 
-# 构建并打包到 releases/v2.0（安装包、便携 ZIP、SHA256SUMS）
+# 构建并打包到 releases/v2.1（安装包、便携 ZIP、SHA256SUMS）
 .\scripts\package-release.ps1
 ```
 
@@ -105,7 +105,7 @@ git -C upstream/airplay-cli/libraop submodule update --init -- crosstools
 |---|---|---|
 | 1.0.x | Vue 3 + Tauri 2 WebView | 依赖 WebView2，界面经 IPC 调用 Rust 后台 |
 | 1.1.0 候选（未发布） | GPUI `0.2.2` + gpui-component | 去掉 WebView，界面与桌面服务同进程直接调用 |
-| **2.0.0 候选** | **GPUI `gpui-pre 0.3.11` + Ely GPUI Components** | 在同一服务层上重做界面与交互 |
+| **2.x** | **GPUI `gpui-pre 0.3.11` + Ely GPUI Components** | 在同一服务层上重做界面与交互 |
 
 - **为什么是 GPUI**：不依赖 WebView2；界面与 Rust 桌面服务同进程、强类型调用；构建只需 Rust 与原生后端工具链。
 - **为什么是 Ely**：统一的主题令牌、浅色 / 深色、完整的表单与布局组件、窗口外壳和动效部件，并尊重系统的“减少动画”设置；MIT 许可。
@@ -184,7 +184,7 @@ AirPlay 接收端
 ## 路线图
 
 - [x] 打包入口切换到 2.0 界面。
-- [ ] 完成实机验收后发布 2.0。
+- [x] 完成实机验收后发布 2.0。
 - [ ] 软件捕获：只采集指定应用的音频。
 - [ ] 多设备编组：多个 AirPlay 接收端同步播放。
 

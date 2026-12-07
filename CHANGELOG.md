@@ -1,9 +1,13 @@
 # 更新日志
 
-## 2.1 — 待发布 / Unreleased
+## 2.1 — 2026-12-07
 
-- 修复刚开机后首次启动、开始播放时采集报 `CAPTURE_TIMESTAMP_INVALID` 并停止：Windows 音频引擎会把回环包时间戳往回重新锚定（实测 18 ms），而设备位置仍连续。现在位置连续且回退不超过 250 ms 时继续采集，并在来源日志记录 `timestamp_rebased`；位置不连续或回退更大时仍停止。
-  Fix capture stopping with `CAPTURE_TIMESTAMP_INVALID` when playback starts shortly after boot: the audio engine can re-anchor loopback timestamps backwards (18 ms observed) while the device position stays contiguous. Capture now continues in that case when the step is 250 ms or less and logs `timestamp_rebased`; discontinuous positions or larger steps still stop.
+- 修复开机或音频驱动重同步时采集报 `CAPTURE_TIMESTAMP_INVALID` 并停止：Windows 音频引擎会把回环包时间戳往回重新锚定（位置连续，或伴随 `DATA_DISCONTINUITY` 前跳几毫秒）。现在前跳和时间戳回退均不超过 250 ms 时继续采集并按缺口补静音（计入 60 秒修复预算），在来源日志记录 `timestamp_rebased`；位置倒退或跨度更大时仍停止。
+  Fix capture stopping with `CAPTURE_TIMESTAMP_INVALID` at boot or when an audio driver re-syncs: the audio engine can re-anchor loopback timestamps backwards (contiguous position, or a small forward jump with `DATA_DISCONTINUITY`). Capture now continues when both the forward gap and timestamp regression are 250 ms or less, pads the gap under the 60-second repair budget, and logs `timestamp_rebased`; backward positions or larger steps still stop.
+- 开机自启增加 30 秒启动延迟，等待声卡和虚拟音频驱动初始化就绪后再开始采集；等待期间手动启动应用会立即打开。
+  Delay login autostart by 30 seconds so physical and virtual audio drivers finish initializing before capture starts; launching the app manually wakes it immediately.
+- 容忍原生后端在本地 UDP 瞬时背压下偶发单包丢弃（`AP2_SEND_DROPPED`），不再立即中断整场串流；仅在发送致命错误或连续 25 包丢弃时停止。
+  Tolerate isolated transient local UDP send drops (`AP2_SEND_DROPPED`) in the native backend instead of aborting the whole stream; stop only on fatal send errors or 25 consecutive dropped packets.
 
 ## 2.0 — 2026-11-23
 
